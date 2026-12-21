@@ -137,17 +137,7 @@ impl SsbConfig {
                 return (Self::default(), Some(message));
             }
         };
-        let parsed = (|| -> anyhow::Result<Self> {
-            let contents = String::from_utf8(bytes).context("Config file is not valid UTF-8")?;
-            let config = serde_json::from_str::<SsbConfig>(&contents).context(format!(
-                "Unable to deserialize config file '{}'",
-                path.display()
-            ))?;
-            config
-                .validate()
-                .context(format!("Invalid config file '{}'", path.display()))?;
-            Ok(config)
-        })();
+        let parsed = parse_config_file(bytes, &path);
         match parsed {
             Ok(config) => (config, None),
             Err(cause) => match rename_invalid_config(&path) {
@@ -191,6 +181,18 @@ impl SsbConfig {
         log::debug!("Successfully saved config to {}", path.display());
         Ok(())
     }
+}
+
+fn parse_config_file(bytes: Vec<u8>, path: &std::path::Path) -> anyhow::Result<SsbConfig> {
+    let contents = String::from_utf8(bytes).context("Config file is not valid UTF-8")?;
+    let config = serde_json::from_str::<SsbConfig>(&contents).context(format!(
+        "Unable to deserialize config file '{}'",
+        path.display()
+    ))?;
+    config
+        .validate()
+        .context(format!("Invalid config file '{}'", path.display()))?;
+    Ok(config)
 }
 
 fn rename_invalid_config(path: &std::path::Path) -> std::io::Result<PathBuf> {
@@ -306,7 +308,8 @@ mod tests {
             assert_eq!(config.brightness_day, 100);
             assert!(config.location.is_none());
             let preserved = dir.path().join("config.json.invalid");
-            assert!(message.contains(&preserved.display().to_string()), "{message}");
+            let preserved_name = preserved.display().to_string();
+            assert!(message.contains(preserved_name.as_str()), "{message}");
             assert!(message.contains("default settings"), "{message}");
             assert!(message.contains("location must be configured again"), "{message}");
             assert!(message.contains("Cause:"), "{message}");

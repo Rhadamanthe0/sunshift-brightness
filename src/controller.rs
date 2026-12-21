@@ -176,7 +176,8 @@ fn calculate_timeout(results: &Option<ApplyResults>) -> Option<SystemTime> {
             .min()
             .and_then(|e| u64::try_from(e).ok())
             .and_then(|e| UNIX_EPOCH.checked_add(Duration::from_secs(e)));
-        if results.monitors.is_empty()
+        if results.error.is_some()
+            || results.monitors.is_empty()
             || !results.unknown_devices.is_empty()
             || results.monitors.iter().any(|m| m.error.is_some())
         {
@@ -377,6 +378,7 @@ mod tests {
                 set: 1,
                 visible: true,
             },
+            error: None,
         };
         let mut missing_devices = Some(results);
         assert!(calculate_timeout(&missing_devices).is_some());
@@ -411,8 +413,50 @@ mod tests {
                 set: 1,
                 visible: true,
             },
+            error: None,
         };
         assert!(calculate_timeout(&Some(results)).is_some());
         assert!(calculate_timeout(&None).is_none());
+    }
+
+    #[test]
+    fn solar_error_result_retries_within_a_minute() {
+        // A solar failure replaces any previous result in `last_result`
+        // (see `run`) and must be retried after about 60 s, never in a
+        // tight loop and never indefinitely.
+        let results = ApplyResults {
+            unknown_devices: vec![],
+            monitors: vec![MonitorResult {
+                properties: MonitorProperties {
+                    device_name: "Test".into(),
+                    #[cfg(windows)]
+                    device_description: "Test".into(),
+                    #[cfg(windows)]
+                    device_key: "Test".into(),
+                    #[cfg(windows)]
+                    device_path: "Test".into(),
+                },
+                brightness: Some(BrightnessDetails {
+                    expiry_time: None,
+                    brightness: 50,
+                    brightness_day: 50,
+                    brightness_night: 50,
+                }),
+                error: None,
+            }],
+            sun: SunriseSunsetResult {
+                rise: 0,
+                set: 1,
+                visible: true,
+            },
+            error: Some("Unable to calculate solar times".into()),
+        };
+        let before = SystemTime::now();
+        let deadline = calculate_timeout(&Some(results)).expect("solar errors must retry");
+        assert!(deadline > before, "retry must not be in the past");
+        assert!(
+            deadline <= before + Duration::from_secs(61),
+            "solar errors must retry within about a minute"
+        );
     }
 }

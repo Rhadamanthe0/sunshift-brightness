@@ -15,6 +15,30 @@ pub struct BrightnessSettingsPage {
     sunrise_offset_mins: i32,
     sunset_offset_mins: i32,
     plot: Option<PlotData>,
+    preview_error: Option<PreviewFailure>,
+}
+
+struct PreviewFailure {
+    message: String,
+    attempted_at: Instant,
+    brightness_day: u32,
+    brightness_night: u32,
+    transition_mins: u32,
+    sunrise_offset_mins: i32,
+    sunset_offset_mins: i32,
+    location: Location,
+}
+
+impl PreviewFailure {
+    fn should_retry(&self, config: &SsbConfig) -> bool {
+        self.attempted_at.elapsed() >= std::time::Duration::from_secs(60)
+            || config.location != Some(self.location)
+            || config.brightness_day != self.brightness_day
+            || config.brightness_night != self.brightness_night
+            || config.transition_mins != self.transition_mins
+            || config.sunrise_offset_mins != self.sunrise_offset_mins
+            || config.sunset_offset_mins != self.sunset_offset_mins
+    }
 }
 
 struct PlotData {
@@ -42,7 +66,7 @@ impl PlotData {
             return true;
         }
         match SystemTime::now().duration_since(self.generated_at) {
-            Ok(age) => age > std::time::Duration::from_secs(5 * 60),
+            Ok(age) => age >= std::time::Duration::from_secs(6 * 60),
             Err(_) => true,
         }
     }
@@ -57,6 +81,7 @@ impl BrightnessSettingsPage {
             sunrise_offset_mins: config.sunrise_offset_mins,
             sunset_offset_mins: config.sunset_offset_mins,
             plot: None,
+            preview_error: None,
         }
     }
 
@@ -133,28 +158,59 @@ impl BrightnessSettingsPage {
         let config = app_state.config.read().unwrap();
 
         if let Some(location) = config.location {
-            self.plot = Some(match take(&mut self.plot) {
-                None => generate_plot_data(
+            let plot_stale = self.plot.as_ref().is_none_or(|plot| plot.is_stale(&config));
+            let failure_blocks = self
+                .preview_error
+                .as_ref()
+                .is_some_and(|failure| !failure.should_retry(&config));
+            if plot_stale && !failure_blocks {
+                let brightness_day = config.brightness_day;
+                let brightness_night = config.brightness_night;
+                let transition_mins = config.transition_mins;
+                let sunrise_offset_mins = config.sunrise_offset_mins;
+                let sunset_offset_mins = config.sunset_offset_mins;
+                match generate_plot_data(
                     location,
-                    config.brightness_day,
-                    config.brightness_night,
-                    config.transition_mins,
-                    config.sunrise_offset_mins,
-                    config.sunset_offset_mins,
-                ),
-                Some(x) if x.is_stale(&config) => generate_plot_data(
-                    location,
-                    config.brightness_day,
-                    config.brightness_night,
-                    config.transition_mins,
-                    config.sunrise_offset_mins,
-                    config.sunset_offset_mins,
-                ),
-                Some(x) => x,
-            });
+                    brightness_day,
+                    brightness_night,
+                    transition_mins,
+                    sunrise_offset_mins,
+                    sunset_offset_mins,
+                ) {
+                    Ok(plot) => {
+                        self.plot = Some(plot);
+                        self.preview_error = None;
+                    }
+                    Err(error) => {
+                        log::error!("Unable to calculate solar preview: {error:#}");
+                        self.plot = None;
+                        self.preview_error = Some(PreviewFailure {
+                            message: format!("{error:#}"),
+                            attempted_at: Instant::now(),
+                            brightness_day,
+                            brightness_night,
+                            transition_mins,
+                            sunrise_offset_mins,
+                            sunset_offset_mins,
+                            location,
+                        });
+                    }
+                }
+            }
         }
 
-        if let Some(plot) = &self.plot {
+        if let Some(failure) = &self.preview_error {
+            ui.separator();
+            ui.add_space(SPACING);
+            ui.label(
+                egui::RichText::new(format!(
+                    "Unable to calculate solar preview: {}",
+                    failure.message
+                ))
+                .color(egui::Color32::RED),
+            );
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(60));
+        } else if let Some(plot) = &self.plot {
             ui.separator();
             ui.add_space(SPACING);
 
@@ -224,19 +280,17 @@ fn generate_plot_data(
     transition_mins: u32,
     sunrise_offset_mins: i32,
     sunset_offset_mins: i32,
-) -> PlotData {
+) -> anyhow::Result<PlotData> {
     log::debug!("Generating plot...");
     let timer_start = Instant::now();
 
     let now = SystemTime::now();
-    let graph_start = (now - Duration::hours(2).to_std().unwrap())
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let graph_end = (now + Duration::hours(22).to_std().unwrap())
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let Ok(elapsed) = now.duration_since(UNIX_EPOCH) else {
+        anyhow::bail!("System clock is before 1970, so solar times cannot be calculated");
+    };
+    let epoch_now = elapsed.as_secs() as i64;
+    let graph_start = epoch_now - 2 * 3600;
+    let graph_end = epoch_now + 22 * 3600;
 
     let schedule = SolarSchedule::new(
         location,
@@ -244,8 +298,7 @@ fn generate_plot_data(
         graph_end,
         sunrise_offset_mins,
         sunset_offset_mins,
-    )
-    .expect("Unable to calculate solar preview");
+    )?;
     let mut points = Vec::new();
     let mut current = graph_start;
 
@@ -277,7 +330,7 @@ fn generate_plot_data(
         points.len()
     );
 
-    PlotData {
+    Ok(PlotData {
         points,
         generated_at: now,
         brightness_day,
@@ -286,5 +339,5 @@ fn generate_plot_data(
         sunrise_offset_mins,
         sunset_offset_mins,
         location,
-    }
+    })
 }
