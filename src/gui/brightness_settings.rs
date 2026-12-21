@@ -30,33 +30,21 @@ struct PlotData {
 
 impl PlotData {
     fn is_stale(&self, config: &SsbConfig) -> bool {
-        if let Some(location) = config.location {
-            if location != self.location {
-                return true;
-            }
-        }
-        if config.brightness_day != self.brightness_day {
+        if config.location.is_some_and(|location| location != self.location) {
             return true;
         }
-        if config.brightness_night != self.brightness_night {
+        if config.brightness_day != self.brightness_day
+            || config.brightness_night != self.brightness_night
+            || config.transition_mins != self.transition_mins
+            || config.sunrise_offset_mins != self.sunrise_offset_mins
+            || config.sunset_offset_mins != self.sunset_offset_mins
+        {
             return true;
         }
-        if config.transition_mins != self.transition_mins {
-            return true;
+        match SystemTime::now().duration_since(self.generated_at) {
+            Ok(age) => age > std::time::Duration::from_secs(5 * 60),
+            Err(_) => true,
         }
-        if config.sunrise_offset_mins != self.sunrise_offset_mins {
-            return true;
-        }
-        if config.sunset_offset_mins != self.sunset_offset_mins {
-            return true;
-        }
-        let Ok(age) = SystemTime::now().duration_since(self.generated_at) else {
-            return true;
-        };
-        if chrono::Duration::from_std(age).unwrap().num_minutes() > 5 {
-            return true;
-        }
-        false
     }
 }
 
