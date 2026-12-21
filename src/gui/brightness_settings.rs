@@ -4,7 +4,6 @@ use crate::controller::Message;
 use crate::gui::app::{save_config, AppState, Page, SPACING};
 use chrono::{Duration, DurationRound, TimeZone};
 use egui_plot::{uniform_grid_spacer, GridInput, GridMark, Line, Plot, PlotBounds};
-use std::mem::take;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use validator::Validate;
 
@@ -54,7 +53,10 @@ struct PlotData {
 
 impl PlotData {
     fn is_stale(&self, config: &SsbConfig) -> bool {
-        if config.location.is_some_and(|location| location != self.location) {
+        if config
+            .location
+            .is_some_and(|location| location != self.location)
+        {
             return true;
         }
         if config.brightness_day != self.brightness_day
@@ -209,7 +211,8 @@ impl BrightnessSettingsPage {
                 ))
                 .color(egui::Color32::RED),
             );
-            ui.ctx().request_repaint_after(std::time::Duration::from_secs(60));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(60));
         } else if let Some(plot) = &self.plot {
             ui.separator();
             ui.add_space(SPACING);

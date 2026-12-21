@@ -6,9 +6,7 @@ use solar_screen_brightness::config::SsbConfig;
 use solar_screen_brightness::controller::BrightnessController;
 use solar_screen_brightness::event_watcher::EventWatcher;
 use solar_screen_brightness::gui::app::SsbEguiApp;
-use solar_screen_brightness::gui::{
-    effective_start_minimised, NextPaint, UserEvent, WgpuWinitApp,
-};
+use solar_screen_brightness::gui::{effective_start_minimised, NextPaint, UserEvent, WgpuWinitApp};
 use solar_screen_brightness::unique::SsbUniqueInstance;
 use solar_screen_brightness::{tray, unique};
 use std::sync::{Arc, Mutex, RwLock};

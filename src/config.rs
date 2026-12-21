@@ -297,7 +297,8 @@ mod tests {
         let cases: Vec<Vec<u8>> = vec![
             b"{ not json".to_vec(),
             vec![0xff, 0xfe, 0x00],
-            br#"{"brightness_day":101,"brightness_night":60,"transition_mins":40,"location":null}"#.to_vec(),
+            br#"{"brightness_day":101,"brightness_night":60,"transition_mins":40,"location":null}"#
+                .to_vec(),
         ];
         for contents in cases {
             let dir = tempfile::tempdir().unwrap();
@@ -311,7 +312,10 @@ mod tests {
             let preserved_name = preserved.display().to_string();
             assert!(message.contains(preserved_name.as_str()), "{message}");
             assert!(message.contains("default settings"), "{message}");
-            assert!(message.contains("location must be configured again"), "{message}");
+            assert!(
+                message.contains("location must be configured again"),
+                "{message}"
+            );
             assert!(message.contains("Cause:"), "{message}");
             assert!(!path.exists(), "no new config.json may be written");
             assert_eq!(fs::read(&preserved).unwrap(), contents);
@@ -327,8 +331,14 @@ mod tests {
         let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
         assert!(message.unwrap().contains("config.json.invalid.2"));
         assert!(config.location.is_none());
-        assert_eq!(fs::read_to_string(dir.path().join("config.json.invalid")).unwrap(), "keep");
-        assert_eq!(fs::read_to_string(dir.path().join("config.json.invalid.2")).unwrap(), "broken");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("config.json.invalid")).unwrap(),
+            "keep"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("config.json.invalid.2")).unwrap(),
+            "broken"
+        );
         assert!(!path.exists());
     }
 
@@ -339,8 +349,10 @@ mod tests {
         let (_, message) = SsbConfig::load_for_gui(Some(path.clone()));
         assert!(message.is_none());
         assert!(!path.exists());
-        let mut healthy = SsbConfig::default();
-        healthy.brightness_night = 42;
+        let healthy = SsbConfig {
+            brightness_night: 42,
+            ..SsbConfig::default()
+        };
         healthy.persist_to(&path).unwrap();
         let before = fs::read(&path).unwrap();
         let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
@@ -361,7 +373,10 @@ mod tests {
         let message = message.expect("a read error must produce a message");
         assert!(config.location.is_none());
         assert!(message.contains("left in place"), "{message}");
-        assert!(message.contains("saving your settings will replace this file"), "{message}");
+        assert!(
+            message.contains("saving your settings will replace this file"),
+            "{message}"
+        );
         assert!(path.is_dir());
         assert!(!dir.path().join("config.json.invalid").exists());
     }

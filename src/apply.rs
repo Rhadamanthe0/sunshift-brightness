@@ -1,4 +1,4 @@
-use crate::calculator::SolarSchedule;
+use crate::calculator::{BrightnessResult, SolarSchedule};
 use crate::config::{BrightnessValues, Location, MonitorOverride, MonitorProperty};
 use anyhow::Context;
 use brightness::blocking::{Brightness, BrightnessDevice};
@@ -110,8 +110,10 @@ pub fn apply_brightness(
         .unwrap_or(-1);
     apply_brightness_at(
         epoch_time_now,
-        brightness_day,
-        brightness_night,
+        BrightnessValues {
+            brightness_day,
+            brightness_night,
+        },
         transition_mins,
         sunrise_offset_mins,
         sunset_offset_mins,
@@ -162,8 +164,7 @@ fn compute_solar(
 
 fn apply_brightness_at(
     epoch_time_now: i64,
-    brightness_day: u32,
-    brightness_night: u32,
+    default_values: BrightnessValues,
     transition_mins: u32,
     sunrise_offset_mins: i32,
     sunset_offset_mins: i32,
@@ -200,11 +201,15 @@ fn apply_brightness_at(
     let monitor_results = process_devices(
         devices,
         &overrides,
-        &schedule,
-        transition_mins,
-        epoch_time_now,
-        brightness_day,
-        brightness_night,
+        default_values,
+        |values| {
+            schedule.calculate(
+                values.brightness_day,
+                values.brightness_night,
+                transition_mins,
+                epoch_time_now,
+            )
+        },
         |device| MonitorProperties::from_device(device).map_err(device_error_message),
         |device, brightness| device.set(brightness).map_err(device_error_message),
     );
@@ -223,11 +228,8 @@ fn apply_brightness_at(
 fn process_devices<D>(
     devices: Vec<D>,
     overrides: &[MonitorOverrideCompiled],
-    schedule: &SolarSchedule,
-    transition_mins: u32,
-    epoch_time_now: i64,
-    brightness_day: u32,
-    brightness_night: u32,
+    default_values: BrightnessValues,
+    calculate: impl Fn(BrightnessValues) -> BrightnessResult,
     properties_of: impl Fn(&D) -> Result<MonitorProperties, String>,
     set_brightness: impl Fn(&D, u32) -> Result<(), String>,
 ) -> Vec<MonitorResult> {
@@ -241,30 +243,18 @@ fn process_devices<D>(
             },
             Ok(properties) => {
                 let monitor_values = match match_monitor(overrides, &properties) {
-                    None => Some(BrightnessValues {
-                        brightness_day,
-                        brightness_night,
-                    }),
+                    None => Some(default_values),
                     Some(o) => o.brightness,
                 };
 
-                if let Some(BrightnessValues {
-                    brightness_day,
-                    brightness_night,
-                }) = monitor_values
-                {
-                    let brightness = schedule.calculate(
-                        brightness_day,
-                        brightness_night,
-                        transition_mins,
-                        epoch_time_now,
-                    );
+                if let Some(values) = monitor_values {
+                    let brightness = calculate(values);
                     log::debug!(
                         "Computed brightness for '{}' = {:?} (day={}) (night={})",
                         properties.device_name,
                         brightness,
-                        brightness_day,
-                        brightness_night
+                        values.brightness_day,
+                        values.brightness_night
                     );
 
                     let error = set_brightness(&device, brightness.brightness).err();
@@ -287,8 +277,8 @@ fn process_devices<D>(
                         brightness: Some(BrightnessDetails {
                             expiry_time: brightness.expiry_time,
                             brightness: brightness.brightness,
-                            brightness_day,
-                            brightness_night,
+                            brightness_day: values.brightness_day,
+                            brightness_night: values.brightness_night,
                         }),
                         error,
                     }
@@ -434,15 +424,18 @@ mod tests {
             latitude: 48.8566,
             longitude: 2.3522,
         };
-        let before_1970 = apply_brightness_at(-1, 100, 60, 40, 0, 0, location, vec![]);
+        let default_values = BrightnessValues {
+            brightness_day: 100,
+            brightness_night: 60,
+        };
+        let before_1970 = apply_brightness_at(-1, default_values, 40, 0, 0, location, vec![]);
         let message = before_1970.error.as_deref().unwrap_or_default();
         assert!(message.contains("1970"), "{message}");
         assert!(before_1970.monitors.is_empty());
         assert!(before_1970.unknown_devices.is_empty());
         let invalid = apply_brightness_at(
             1_700_000_000,
-            100,
-            60,
+            default_values,
             40,
             0,
             0,
@@ -467,11 +460,13 @@ mod tests {
         let results = process_devices(
             vec!["good", "bad"],
             &[],
-            &schedule,
-            40,
-            epoch,
-            100,
-            60,
+            BrightnessValues {
+                brightness_day: 100,
+                brightness_night: 60,
+            },
+            |values| {
+                schedule.calculate(values.brightness_day, values.brightness_night, 40, epoch)
+            },
             |device| {
                 if *device == "good" {
                     Ok(test_properties("good"))
@@ -505,7 +500,9 @@ mod tests {
             },
             error: None,
         };
-        assert!(!serde_json::to_string(&success).unwrap().contains("\"error\""));
+        assert!(!serde_json::to_string(&success)
+            .unwrap()
+            .contains("\"error\""));
         let failure = solar_error_results("boom".to_string());
         assert!(serde_json::to_string(&failure)
             .unwrap()

@@ -145,11 +145,11 @@ impl SsbEguiApp {
         startup_message: Option<String>,
     ) -> Self {
         let config_read = config.read().unwrap();
-        let modal: Option<Box<dyn Modal>> = startup_message.map(|message| {
+        let modal = startup_message.map(|message| {
             Box::new(MessageModal {
                 title: "Settings could not be read".to_string(),
                 message,
-            })
+            }) as Box<dyn Modal>
         });
         SsbEguiApp {
             selected_page: PageId::Status,
