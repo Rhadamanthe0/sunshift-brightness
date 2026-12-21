@@ -112,6 +112,68 @@ impl SsbConfig {
         Ok(Some(config))
     }
 
+    /// GUI entry point: an unreadable file must never stop the application.
+    ///
+    /// Content errors (invalid UTF-8, invalid JSON, values rejected by
+    /// validation) move the file aside to `config.json.invalid` (numbered
+    /// if needed, never overwriting) and the caller starts from the
+    /// defaults, with a message to show once. Other read errors and failed
+    /// renames leave the file in place and warn that a later save replaces it.
+    /// No new config file is written here.
+    pub fn load_for_gui(path_override: Option<PathBuf>) -> (Self, Option<String>) {
+        let path = path_override.unwrap_or_else(get_default_config_path);
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (Self::default(), None);
+            }
+            Err(e) => {
+                let message = format!(
+                    "Your settings could not be read. The file has been left in place at '{}'.\n\n\
+                     Solar Screen Brightness is now using its default settings. Your location must be configured again. \
+                     Warning: saving your settings will replace this file.\n\nCause: {e}",
+                    path.display()
+                );
+                return (Self::default(), Some(message));
+            }
+        };
+        let parsed = (|| -> anyhow::Result<Self> {
+            let contents = String::from_utf8(bytes).context("Config file is not valid UTF-8")?;
+            let config = serde_json::from_str::<SsbConfig>(&contents).context(format!(
+                "Unable to deserialize config file '{}'",
+                path.display()
+            ))?;
+            config
+                .validate()
+                .context(format!("Invalid config file '{}'", path.display()))?;
+            Ok(config)
+        })();
+        match parsed {
+            Ok(config) => (config, None),
+            Err(cause) => match rename_invalid_config(&path) {
+                Ok(preserved) => {
+                    let message = format!(
+                        "Your settings were unreadable, so the file has been kept as '{}'.\n\n\
+                         Solar Screen Brightness is now using its default settings. Your location must be configured again.\n\n\
+                         Cause: {cause:#}",
+                        preserved.display()
+                    );
+                    (Self::default(), Some(message))
+                }
+                Err(rename_error) => {
+                    let message = format!(
+                        "Your settings were unreadable and the file could not be moved aside. It has been left in place at '{}'.\n\n\
+                         Solar Screen Brightness is now using its default settings. Your location must be configured again. \
+                         Warning: saving your settings will replace this file.\n\n\
+                         Cause: {cause:#} (moving the file failed: {rename_error})",
+                        path.display()
+                    );
+                    (Self::default(), Some(message))
+                }
+            },
+        }
+    }
+
     pub fn save(&self) -> anyhow::Result<()> {
         self.validate().context("Invalid configuration")?;
         self.persist_to(&get_default_config_path())
@@ -129,6 +191,17 @@ impl SsbConfig {
         log::debug!("Successfully saved config to {}", path.display());
         Ok(())
     }
+}
+
+fn rename_invalid_config(path: &std::path::Path) -> std::io::Result<PathBuf> {
+    let mut candidate = PathBuf::from(format!("{}.invalid", path.display()));
+    let mut suffix = 2;
+    while candidate.exists() {
+        candidate = PathBuf::from(format!("{}.invalid.{suffix}", path.display()));
+        suffix += 1;
+    }
+    fs::rename(path, &candidate)?;
+    Ok(candidate)
 }
 
 pub fn get_default_config_path() -> PathBuf {
@@ -215,5 +288,78 @@ mod tests {
         };
         assert!(config.validate().is_err());
         assert!(config.save().is_err());
+    }
+
+    #[test]
+    fn gui_load_moves_each_unreadable_content_aside() {
+        let cases: Vec<Vec<u8>> = vec![
+            b"{ not json".to_vec(),
+            vec![0xff, 0xfe, 0x00],
+            br#"{"brightness_day":101,"brightness_night":60,"transition_mins":40,"location":null}"#.to_vec(),
+        ];
+        for contents in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.json");
+            fs::write(&path, &contents).unwrap();
+            let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
+            let message = message.expect("unreadable settings must produce a message");
+            assert_eq!(config.brightness_day, 100);
+            assert!(config.location.is_none());
+            let preserved = dir.path().join("config.json.invalid");
+            assert!(message.contains(&preserved.display().to_string()), "{message}");
+            assert!(message.contains("default settings"), "{message}");
+            assert!(message.contains("location must be configured again"), "{message}");
+            assert!(message.contains("Cause:"), "{message}");
+            assert!(!path.exists(), "no new config.json may be written");
+            assert_eq!(fs::read(&preserved).unwrap(), contents);
+        }
+    }
+
+    #[test]
+    fn gui_load_never_overwrites_an_already_preserved_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, "broken").unwrap();
+        fs::write(dir.path().join("config.json.invalid"), "keep").unwrap();
+        let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
+        assert!(message.unwrap().contains("config.json.invalid.2"));
+        assert!(config.location.is_none());
+        assert_eq!(fs::read_to_string(dir.path().join("config.json.invalid")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(dir.path().join("config.json.invalid.2")).unwrap(), "broken");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn gui_load_keeps_healthy_settings_and_absent_file_quiet() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        let (_, message) = SsbConfig::load_for_gui(Some(path.clone()));
+        assert!(message.is_none());
+        assert!(!path.exists());
+        let mut healthy = SsbConfig::default();
+        healthy.brightness_night = 42;
+        healthy.persist_to(&path).unwrap();
+        let before = fs::read(&path).unwrap();
+        let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
+        assert!(message.is_none());
+        assert_eq!(config.brightness_night, 42);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(!dir.path().join("config.json.invalid").exists());
+    }
+
+    #[test]
+    fn gui_load_read_error_leaves_the_file_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory where the file is expected: read fails for a reason
+        // unrelated to the content, so nothing may be renamed.
+        let path = dir.path().join("config.json");
+        fs::create_dir(&path).unwrap();
+        let (config, message) = SsbConfig::load_for_gui(Some(path.clone()));
+        let message = message.expect("a read error must produce a message");
+        assert!(config.location.is_none());
+        assert!(message.contains("left in place"), "{message}");
+        assert!(message.contains("saving your settings will replace this file"), "{message}");
+        assert!(path.is_dir());
+        assert!(!dir.path().join("config.json.invalid").exists());
     }
 }

@@ -142,14 +142,21 @@ impl SsbEguiApp {
         results: Arc<RwLock<Option<ApplyResults>>>,
         config: Arc<RwLock<SsbConfig>>,
         controller: Sender<Message>,
+        startup_message: Option<String>,
     ) -> Self {
         let config_read = config.read().unwrap();
+        let modal: Option<Box<dyn Modal>> = startup_message.map(|message| {
+            Box::new(MessageModal {
+                title: "Settings could not be read".to_string(),
+                message,
+            }) as Box<dyn Modal>
+        });
         SsbEguiApp {
             selected_page: PageId::Status,
             brightness_settings_page: BrightnessSettingsPage::from_config(&config_read),
             location_settings_page: LocationSettingsPage::from_config(&config_read),
             monitor_override_page: MonitorOverridePage::from_config(&config_read),
-            modal: None,
+            modal,
             context: AppState {
                 main_loop,
                 config: config.clone(),
@@ -458,6 +465,7 @@ mod native_tests {
                 controller.last_result.clone(),
                 config.clone(),
                 controller.sender.clone(),
+                None,
             )
         });
         framework.test_backend = selected.map(|(supported, _)| supported);

@@ -77,6 +77,11 @@ pub struct WgpuWinitApp<F> {
     test_backend: Option<egui_wgpu::wgpu::Backends>,
 }
 
+/// A startup message must be seen even when autostart passes `--minimised`.
+pub fn effective_start_minimised(minimised: bool, has_startup_message: bool) -> bool {
+    minimised && !has_startup_message
+}
+
 impl<F: Fn() -> SsbEguiApp> WgpuWinitApp<F> {
     pub fn new(
         event_loop: EventLoopProxy<UserEvent>,
@@ -399,6 +404,14 @@ mod ci_backend_tests {
     #[test]
     fn opengl_excludes_other_backends() {
         assert_eq!(ci_test_backend("opengl"), (Backends::GL, Backend::Gl));
+    }
+
+    #[test]
+    fn startup_message_forces_the_window_open() {
+        assert!(super::effective_start_minimised(true, false));
+        assert!(!super::effective_start_minimised(true, true));
+        assert!(!super::effective_start_minimised(false, false));
+        assert!(!super::effective_start_minimised(false, true));
     }
 
     #[test]
