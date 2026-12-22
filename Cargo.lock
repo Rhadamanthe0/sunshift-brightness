@@ -3689,7 +3689,7 @@ dependencies = [
 
 [[package]]
 name = "solar-screen-brightness"
-version = "2.3.4"
+version = "2.3.5"
 dependencies = [
  "anyhow",
  "brightness",
