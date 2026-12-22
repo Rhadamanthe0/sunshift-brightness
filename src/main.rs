@@ -6,10 +6,10 @@ use solar_screen_brightness::config::SsbConfig;
 use solar_screen_brightness::controller::BrightnessController;
 use solar_screen_brightness::event_watcher::EventWatcher;
 use solar_screen_brightness::gui::app::SsbEguiApp;
-use solar_screen_brightness::gui::{NextPaint, UserEvent, WgpuWinitApp};
+use solar_screen_brightness::gui::{effective_start_minimised, NextPaint, UserEvent, WgpuWinitApp};
 use solar_screen_brightness::unique::SsbUniqueInstance;
 use solar_screen_brightness::{tray, unique};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use winit::event::Event;
 use winit::event_loop::EventLoopBuilder;
@@ -60,11 +60,12 @@ fn main() {
         env!("CARGO_PKG_VERSION")
     );
 
-    let config = Arc::new(RwLock::new(
-        SsbConfig::load(None)
-            .expect("Unable to load config")
-            .unwrap_or_default(),
-    ));
+    let (config_value, startup_message) = SsbConfig::load_for_gui(None);
+    if let Some(message) = &startup_message {
+        log::warn!("{message}");
+    }
+    let startup_message = Arc::new(Mutex::new(startup_message));
+    let config = Arc::new(RwLock::new(config_value));
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
 
@@ -84,12 +85,17 @@ fn main() {
     let _tray = tray::create(&event_loop);
 
     let app_proxy = event_loop.create_proxy();
-    let mut framework = WgpuWinitApp::new(event_loop.create_proxy(), args.minimised, move || {
+    let has_startup_message = startup_message.lock().unwrap().is_some();
+    let start_minimised = effective_start_minimised(args.minimised, has_startup_message);
+    let mut framework = WgpuWinitApp::new(event_loop.create_proxy(), start_minimised, move || {
+        // Taking the message makes it appear once, not on every reopen.
+        let message = startup_message.lock().unwrap().take();
         SsbEguiApp::new(
             app_proxy.clone(),
             controller.last_result.clone(),
             config.clone(),
             controller.sender.clone(),
+            message,
         )
     });
 

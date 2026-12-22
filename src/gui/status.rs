@@ -21,6 +21,11 @@ impl Page for StatusPage {
 }
 
 fn display_apply_results(results: &ApplyResults, ui: &mut egui::Ui) {
+    if let Some(error) = &results.error {
+        ui.label(egui::RichText::new(error).color(egui::Color32::RED));
+        ui.label("Retry within 1 min");
+        return;
+    }
     let date_format = "%I:%M %P (%b %d)";
     let sunrise = Local
         .timestamp_opt(results.sun.rise, 0)
@@ -112,6 +117,13 @@ fn display_apply_results(results: &ApplyResults, ui: &mut egui::Ui) {
                             }
                         };
                     }
+                } else if let Some(error) = &monitor.error {
+                    (0..3).for_each(|_| {
+                        ui.label("N/A");
+                    });
+                    ui.label(egui::RichText::new("Error").color(egui::Color32::RED))
+                        .on_hover_text(error);
+                    ui.label("Retry within 1 min");
                 } else {
                     (0..3).for_each(|_| {
                         ui.label("N/A");

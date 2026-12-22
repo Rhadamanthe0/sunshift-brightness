@@ -33,10 +33,7 @@ fn run(args: Args) -> anyhow::Result<()> {
     let config = SsbConfig::load(args.config)
         .context("Unable to load config file")?
         .context("Config file does not exist")?;
-    config
-        .location
-        .as_ref()
-        .context("Location is not configured")?;
+    let location = config.location.context("Location is not configured")?;
     if args.once {
         let result = apply_brightness(
             config.brightness_day,
@@ -44,9 +41,12 @@ fn run(args: Args) -> anyhow::Result<()> {
             config.transition_mins,
             config.sunrise_offset_mins,
             config.sunset_offset_mins,
-            config.location.unwrap(),
+            location,
             config.overrides,
         );
+        if let Some(error) = &result.error {
+            return Err(anyhow::Error::msg(error.clone()));
+        }
         let pretty = serde_json::to_string_pretty(&result).unwrap();
         println!("{}", pretty);
     } else {

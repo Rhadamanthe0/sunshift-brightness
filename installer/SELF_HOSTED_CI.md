@@ -16,10 +16,10 @@ La migration ne cree aucun tag ni release de demonstration.
 ## Preparation reproductible
 
 Linux installe explicitement `libudev-dev`, `libssl-dev`, `build-essential`
-et `pkg-config` avec apt dans sa VM. Rust stable, Clippy, rustfmt, les commandes
+et `pkg-config` avec apt dans sa VM. Rust 1.100.1 (canal lu dans `rust-toolchain.toml`), Clippy, rustfmt, les commandes
 Cargo verrouillees et le controle du manifeste sont conserves.
 
-Windows conserve sa preparation Rust GNU et MinGW, le cache Cargo et NSIS,
+Windows conserve sa preparation Rust 1.100.1 GNU (canal lu dans `rust-toolchain.toml`) et MinGW, le cache Cargo et NSIS,
 ainsi que les controles existants de compression, installation, mise a niveau
 et desinstallation. La preparation telecharge ses outils verifies ; les
 chemins de l'ancienne reference scellee ont ete retires du workflow. Aucun fichier applicatif ni

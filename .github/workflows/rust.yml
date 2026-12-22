@@ -78,7 +78,11 @@ jobs:
           $directory = Join-Path $env:RUNNER_TOOL_CACHE 'ssb-rust'
           $env:CARGO_HOME = Join-Path $directory 'cargo'
           $env:RUSTUP_HOME = Join-Path $directory 'rustup'
-          $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-gnu'
+          $channelLine = Get-Content -LiteralPath 'rust-toolchain.toml' | Where-Object { $_ -match '^\s*channel\s*=\s*"[^"]+"' } | Select-Object -First 1
+          if ($channelLine -notmatch '^\s*channel\s*=\s*"([^"]+)"') { throw 'rust-toolchain.toml does not define a channel.' }
+          $channel = $Matches[1]
+          if ($channel -notmatch '^\d+\.\d+\.\d+$') { throw "Unsupported Rust channel in rust-toolchain.toml: $channel" }
+          $env:RUSTUP_TOOLCHAIN = "$channel-x86_64-pc-windows-gnu"
           $rustup = Join-Path $env:CARGO_HOME 'bin\rustup.exe'
           if (-not (Test-Path $rustup)) {
             $temporary = Join-Path $env:RUNNER_TEMP 'ssb-rustup'
@@ -351,13 +355,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          # Les runners auto-hébergés n'ont pas le profil rustup des runners
-          # GitHub : clippy doit être demandé explicitement.
-          components: clippy
+      # Sans argument, rustup installe la version et les composants de rust-toolchain.toml.
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -379,14 +379,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: stable
-          components: rustfmt
+      # Sans argument, rustup installe la version et les composants de rust-toolchain.toml.
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
 
       - name: Cargo Format
         run: cargo fmt -- --check
 
       - name: Cargo Sort
-        run: cargo install cargo-sort --debug && cargo-sort --check --workspace
+        run: cargo install cargo-sort --version 2.1.5 --locked && cargo-sort --check

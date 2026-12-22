@@ -142,14 +142,21 @@ impl SsbEguiApp {
         results: Arc<RwLock<Option<ApplyResults>>>,
         config: Arc<RwLock<SsbConfig>>,
         controller: Sender<Message>,
+        startup_message: Option<String>,
     ) -> Self {
         let config_read = config.read().unwrap();
+        let modal = startup_message.map(|message| {
+            Box::new(MessageModal {
+                title: "Settings could not be read".to_string(),
+                message,
+            }) as Box<dyn Modal>
+        });
         SsbEguiApp {
             selected_page: PageId::Status,
             brightness_settings_page: BrightnessSettingsPage::from_config(&config_read),
             location_settings_page: LocationSettingsPage::from_config(&config_read),
             monitor_override_page: MonitorOverridePage::from_config(&config_read),
-            modal: None,
+            modal,
             context: AppState {
                 main_loop,
                 config: config.clone(),
@@ -264,6 +271,7 @@ pub fn save_config(config: &SsbConfig, transitions: &Transitions) -> bool {
 #[cfg(all(test, windows))]
 mod native_tests {
     use super::*;
+    use crate::apply::SunriseSunsetResult;
     use crate::config::{Location, MonitorOverride, MonitorProperty};
     use crate::controller::BrightnessController;
     use crate::gui::WgpuWinitApp;
@@ -442,6 +450,25 @@ mod native_tests {
         }
         drop(results);
 
+        // The Status page must render this solar error instead of closing.
+        {
+            let mut results = controller.last_result.write().unwrap();
+            *results = Some(ApplyResults {
+                unknown_devices: vec![],
+                monitors: vec![],
+                sun: SunriseSunsetResult {
+                    rise: 0,
+                    set: 0,
+                    visible: false,
+                },
+                error: Some("Unable to calculate solar times (native test)".to_string()),
+            });
+        }
+        // Shown on the first window creation only (see reopen assertions).
+        let startup_message = Arc::new(Mutex::new(Some(
+            "Your settings were unreadable (native test)".to_string(),
+        )));
+
         eprintln!("Creating native event loop");
         let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event()
             .with_any_thread(true)
@@ -452,12 +479,15 @@ mod native_tests {
         let _tray = crate::tray::create(&event_loop);
         eprintln!("Native tray created; starting window lifecycle");
         let proxy = event_loop.create_proxy();
-        let mut framework = WgpuWinitApp::new(proxy.clone(), true, || {
+        let startup_message_for_app = startup_message.clone();
+        let mut framework = WgpuWinitApp::new(proxy.clone(), true, move || {
+            let message = startup_message_for_app.lock().unwrap().take();
             SsbEguiApp::new(
                 proxy.clone(),
                 controller.last_result.clone(),
                 config.clone(),
                 controller.sender.clone(),
+                message,
             )
         });
         framework.test_backend = selected.map(|(supported, _)| supported);
@@ -478,6 +508,10 @@ mod native_tests {
                 framework.on_event(
                     target,
                     &Event::UserEvent(UserEvent::OpenWindow("Native GUI test")),
+                );
+                assert!(
+                    framework.running.as_ref().unwrap().app.modal.is_some(),
+                    "Startup message modal missing on first window"
                 );
             }
             if matches!(event, Event::RedrawEventsCleared) {
@@ -526,6 +560,10 @@ mod native_tests {
                         &Event::UserEvent(UserEvent::OpenWindow("Native GUI test")),
                     );
                     assert!(framework.running.as_ref().unwrap().test_frame.is_none());
+                    assert!(
+                        framework.running.as_ref().unwrap().app.modal.is_none(),
+                        "Startup message shown again after reopen"
+                    );
                     framework.paint();
                     assert_native_frame(framework.running.as_mut().unwrap());
                     reopened = true;
