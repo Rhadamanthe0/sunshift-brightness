@@ -355,12 +355,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Sans argument, rustup installe la version et les composants de rust-toolchain.toml.
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          # La version est lue dans rust-toolchain.toml.
-          # clippy doit être demandé explicitement avec cette action.
-          components: clippy
+        run: rustup toolchain install
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -382,11 +379,9 @@ jobs:
         with:
           persist-credentials: false
 
+      # Sans argument, rustup installe la version et les composants de rust-toolchain.toml.
       - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          # La version est lue dans rust-toolchain.toml.
-          components: rustfmt
+        run: rustup toolchain install
 
       - name: Cargo Format
         run: cargo fmt -- --check

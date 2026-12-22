@@ -464,9 +464,7 @@ mod tests {
                 brightness_day: 100,
                 brightness_night: 60,
             },
-            |values| {
-                schedule.calculate(values.brightness_day, values.brightness_night, 40, epoch)
-            },
+            |values| schedule.calculate(values.brightness_day, values.brightness_night, 40, epoch),
             |device| {
                 if *device == "good" {
                     Ok(test_properties("good"))
