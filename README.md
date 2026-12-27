@@ -122,7 +122,7 @@ La configuration du test GUI reste en mémoire avec tous les moniteurs
 désactivés ; aucun fichier applicatif utilisateur n'est enregistré. La fixture
 NSIS utilise des noms uniques de processus, clés de registre et raccourcis dans
 un répertoire temporaire. Les détails sont dans le
-[guide CI MINIPC](installer/SELF_HOSTED_CI.md).
+[guide de la CI](installer/SELF_HOSTED_CI.md).
 
 Le paramètre optionnel `physical_monitor_check` exige un moniteur physique
 compatible accessible au job Windows. Un écran virtuel ne prouve ni DDC/CI ni
