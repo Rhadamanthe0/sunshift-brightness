@@ -6,7 +6,7 @@ Chaque job utilise une VM GitHub jetable. Aucun job du workflow courant ne
 cible MINIPC-CLEM, PC-PRO-CLEM ou PC-FIXE-CLEM. Le nom historique de ce guide
 est conserve pour ne pas casser les liens.
 
-Les declenchements restent identiques : push sur `master`, PR, tags `v[0-9]*`
+Les declenchements restent identiques : push sur `main`, PR, tags `v[0-9]*`
 et lancement manuel. Une PR de fork s'execute sans secret personnel sur une
 VM jetable ; aucun `pull_request_target` n'execute son code. Les compilations
 et tests gardent `contents: read`, les checkouts `persist-credentials: false`.

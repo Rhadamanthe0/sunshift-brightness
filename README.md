@@ -13,10 +13,6 @@ Automatically and smoothly adjusts monitor brightness based on the sunrise/sunse
 > early in the morning and dims early in the evening). When both are `0`, transitions remain centred
 > on the actual solar events. If long transitions would overlap, their duration is shortened
 > symmetrically to keep the brightness curve continuous.
->
-> Sunshift Brightness is an **unofficial fork** of [Solar Screen Brightness](https://github.com/jacob-pro/solar-screen-brightness)
-> by **Jacob Halsey** ([jacob-pro](https://github.com/jacob-pro)), licensed under **LGPL-3.0**. All credit for the
-> original application goes to the original author; this fork only adds the Sunrise/Sunset Advance feature.
 
 ## About
 
@@ -123,11 +119,6 @@ désactivés ; aucun fichier applicatif utilisateur n'est enregistré. La fixtur
 NSIS utilise des noms uniques de processus, clés de registre et raccourcis dans
 un répertoire temporaire. Les détails sont dans le
 [guide de la CI](installer/SELF_HOSTED_CI.md).
-
-Le paramètre optionnel `physical_monitor_check` exige un moniteur physique
-compatible accessible au job Windows. Un écran virtuel ne prouve ni DDC/CI ni
-le contrôle natif de luminosité. Sans ce matériel, ce contrôle reste non
-vérifié ; il ne doit pas être remplacé ou annoncé réussi.
 
 ### CLI
 

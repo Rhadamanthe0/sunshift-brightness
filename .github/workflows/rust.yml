@@ -3,7 +3,7 @@ name: Rust Build
 # Une seule CI par PR ; les tags de version conservent leur publication.
 on:
   push:
-    branches: [master]
+    branches: [main]
     tags: ['v[0-9]*']
   # Un brouillon ne lance aucune CI : le contrôle obligatoire manque, donc
   # GitHub bloque la fusion. Après un push, repasser la PR en brouillon, puis prête.
