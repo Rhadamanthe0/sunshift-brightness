@@ -72,26 +72,14 @@ To uninstall: Start Menu → *Uninstall Custom Solar Screen Brightness*.
 
 `cargo build --locked --release` produces `ssb` (tray GUI) and `ssb-cli` in
 `target/release` (`ssb.exe` and `ssb-cli.exe` on Windows). For Linux build
-dependencies, see the [Linux guide](linux/README.md). The app
-icon is embedded into the executables at build time: with the **MSVC** toolchain
-via `rc.exe`, and with the **GNU** toolchain via `windres` (the build script picks
-the right one). If no resource compiler is available the build still succeeds —
-only the file icon shown in Explorer is skipped (the tray icon is loaded at
-runtime).
+dependencies, see the [Linux guide](linux/README.md). The Windows file icon
+is embedded by `build.rs`; see its comments for resource-compiler selection.
 
-To rebuild the installer from source (requires `makensis`):
+To rebuild the installer, see the [installer guide](installer/README.md).
 
-```
-makensis /DBINDIR=<dir with the .exe> /DICON=<icon.ico> /DOUTFILE=<output.exe> installer\windows.nsi
-```
-
-Le workflow **Rust Build** utilise les machines jetables de GitHub :
-`windows-2025` pour Windows, `ubuntu-24.04` pour Linux, le style et la
-publication sur tag. Aucun job courant ne cible les PC personnels ni MINIPC-CLEM.
-Les contrôles Windows conservent les tests natifs de l'application, du tray
-et de l'installeur ; les contrôles Linux et le formatage restent distincts.
-La VM ne prouve pas le réglage réel de luminosité d'un moniteur DDC/CI :
-ce test matériel reste optionnel et demande un écran compatible.
+Le workflow **Rust Build** utilise les machines jetables de GitHub
+(`windows-2025`, `ubuntu-24.04`) ; voir le
+[guide de la CI](installer/SELF_HOSTED_CI.md) pour les contrôles et les limites.
 
 Le lancement manuel choisit la plateforme et le test matériel, pas le runner.
 Sur tag, le job de publication attend les binaires Windows validés et seul
